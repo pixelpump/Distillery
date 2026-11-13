@@ -22,30 +22,22 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install Python dependencies
+      - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install pyinstaller
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Install Tauri CLI
-        run: cargo install tauri-cli --version '^2' --locked
-
-      - name: Build Python sidecar
+      - name: Build menu bar app
         run: python build_backend.py
 
-      - name: Build Tauri app
-        run: cargo tauri build
-        working-directory: src-tauri
-
-      - name: Zip macOS app bundle
+      - name: Zip app bundle
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          cd src-tauri/target/release/bundle/macos
-          zip -r "$GITHUB_WORKSPACE/Distillery-${VERSION}-macOS.zip" Distillery.app
+          cd dist
+          # ditto preserves the bundle's symlinks; `zip -r` turns them into
+          # copies, which breaks the code signature.
+          ditto -c -k --sequesterRsrc --keepParent Distillery.app "$GITHUB_WORKSPACE/Distillery-${VERSION}-macOS.zip"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

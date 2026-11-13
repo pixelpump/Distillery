@@ -29,6 +29,7 @@ ICON_PATH = APP_DIR / "static" / "beaker_icon.svg"
 APP_NAME = "Distillery"
 DEFAULT_PORT = 8000
 DEFAULT_HOST = "0.0.0.0"
+BROWSER_HOST = "127.0.0.1"
 LOG_DIR = Path.home() / "Library" / "Logs" / "Distillery"
 LOG_FILE = LOG_DIR / "distillery.log"
 
@@ -64,6 +65,8 @@ class DistilleryApp(rumps.App):
             rumps.MenuItem("Start Server", callback=self.start_server),
             rumps.MenuItem("Stop Server", callback=self.stop_server),
             None,  # Separator
+            rumps.MenuItem("Install Browser Extension", callback=self.install_extension),
+            None,  # Separator
             rumps.MenuItem("Auto-start on Login", callback=self.toggle_auto_start),
             rumps.MenuItem("View Logs", callback=self.view_logs),
             None,  # Separator
@@ -78,7 +81,7 @@ class DistilleryApp(rumps.App):
         status_item = self.menu["Server Status: Stopped"]
         
         if self.server_running:
-            status_item.title = f"Server Status: Running on {self.host}:{self.port}"
+            status_item.title = f"Server Status: Running on 127.0.0.1:{self.port}"
         else:
             status_item.title = "Server Status: Stopped"
         # Icon is set via template image, no title needed
@@ -144,14 +147,43 @@ class DistilleryApp(rumps.App):
         """Open the web interface in browser."""
         if not self.server_running:
             self.start_server(None)
-            # Give server a moment to start
             import time
             time.sleep(1)
         
-        url = f"http://{self.host}:{self.port}"
+        url = f"http://{BROWSER_HOST}:{self.port}"
         webbrowser.open(url)
         logger.info(f"Opened browser to {url}")
     
+    def install_extension(self, _):
+        """Reveal the extension folder in Finder and show install instructions."""
+        if getattr(sys, '_MEIPASS', None):
+            ext_dir = Path(sys._MEIPASS) / "extension"
+        else:
+            ext_dir = APP_DIR.parent / "extension"
+
+        if ext_dir.exists():
+            subprocess.run(["open", str(ext_dir)])
+        else:
+            logger.warning(f"Extension folder not found at {ext_dir}")
+
+        rumps.alert(
+            title="Install Browser Extension",
+            message=(
+                "The extension folder has been opened in Finder.\n\n"
+                "To install in Chrome / Edge / Brave:\n"
+                "1. Go to chrome://extensions\n"
+                "2. Enable Developer Mode (top right)\n"
+                "3. Click 'Load unpacked'\n"
+                "4. Select the 'extension' folder\n\n"
+                "To install in Firefox:\n"
+                "1. Go to about:debugging\n"
+                "2. Click 'This Firefox' → 'Load Temporary Add-on'\n"
+                "3. Select manifest.json from the folder"
+            ),
+            ok_button="Got it",
+            cancel_button=None
+        )
+
     def toggle_auto_start(self, sender):
         """Toggle login item (macOS)."""
         # This is a placeholder - implementing login items requires
