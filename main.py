@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import sys
 import io
 import zipfile
 import time
@@ -17,11 +18,20 @@ from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
 
+# When running as a PyInstaller bundle, resolve paths to bundled data
+if getattr(sys, '_MEIPASS', None):
+    os.chdir(sys._MEIPASS)
+    if sys._MEIPASS not in sys.path:
+        sys.path.insert(0, sys._MEIPASS)
+
 load_dotenv()
 load_dotenv(".local.env", override=True)
 
-from reader import fetch_article
-from tts import generate_audio, hash_url, is_cached, is_model_installed, download_model, KOKORO_SIZE_MB
+from reader import fetch_article, fetch_article_metadata
+from tts import (
+    generate_audio, hash_url, is_cached, is_model_installed, download_model, KOKORO_SIZE_MB,
+    are_packages_installed, install_packages, PACKAGES_SIZE_MB,
+)
 
 # Rate limiter setup
 limiter = Limiter(key_func=get_remote_address)
@@ -36,6 +46,15 @@ app.add_middleware(
     allow_methods=["POST", "GET", "OPTIONS"],
     allow_headers=["Content-Type"],
 )
+
+# Chrome Private Network Access: extensions fetching localhost must receive this
+# header on preflight responses, otherwise Chrome blocks the request silently.
+@app.middleware("http")
+async def private_network_access(request: Request, call_next):
+    response = await call_next(request)
+    if request.method == "OPTIONS":
+        response.headers["Access-Control-Allow-Private-Network"] = "true"
+    return response
 
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
@@ -82,7 +101,11 @@ async def health():
 
 @app.get("/extension-download")
 async def extension_download():
-    ext_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "extension")
+    # Resolve extension directory path for both dev and PyInstaller bundle
+    if getattr(sys, '_MEIPASS', None):
+        ext_dir = os.path.join(sys._MEIPASS, "extension")
+    else:
+        ext_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "extension")
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:
         for root, dirs, files in os.walk(ext_dir):
@@ -167,20 +190,19 @@ async def refresh_api_key():
 
 @app.post("/queue")
 async def queue(req: FetchRequest):
-    """Fetch minimal article metadata for the reading list (no full text)."""
+    """Fetch article metadata for the reading list (title, author, date only — lightweight)."""
     loop = asyncio.get_event_loop()
     try:
-        article = await loop.run_in_executor(None, fetch_article, req.url)
+        article = await loop.run_in_executor(None, fetch_article_metadata, req.url)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Unexpected error fetching article: {e}")
+        raise HTTPException(status_code=500, detail=f"Unexpected error fetching metadata: {e}")
 
     return {
         "title": article.title,
         "author": article.author,
         "date": article.date,
-        "word_count": article.word_count,
         "url": req.url,
     }
 
@@ -239,10 +261,59 @@ model_download_progress: dict[str, asyncio.Queue] = {}
 
 @app.get("/tts/model-status")
 async def tts_model_status():
-    """Check if Kokoro TTS model weights are installed."""
+    """Check if Kokoro TTS model weights and packages are installed."""
     loop = asyncio.get_event_loop()
-    installed = await loop.run_in_executor(None, is_model_installed)
-    return {"installed": installed, "size_mb": KOKORO_SIZE_MB}
+    packages_ok, model_ok = await asyncio.gather(
+        loop.run_in_executor(None, are_packages_installed),
+        loop.run_in_executor(None, is_model_installed),
+    )
+    return {
+        "packages_installed": packages_ok,
+        "packages_size_mb": PACKAGES_SIZE_MB,
+        "installed": model_ok,
+        "size_mb": KOKORO_SIZE_MB,
+    }
+
+
+# Progress queue for package installation
+pkg_install_progress: dict[str, asyncio.Queue] = {}
+
+
+@app.post("/tts/install-packages")
+async def tts_install_packages():
+    """Install TTS engine packages (torch, kokoro, spacy, etc.). Streams SSE progress."""
+    queue: asyncio.Queue = asyncio.Queue()
+    pkg_install_progress["active"] = queue
+
+    loop = asyncio.get_event_loop()
+
+    def progress_cb(message: str, pct: int):
+        loop.call_soon_threadsafe(queue.put_nowait, {"message": message, "pct": pct})
+
+    async def event_stream():
+        install_task = loop.run_in_executor(None, install_packages, progress_cb)
+        try:
+            while True:
+                try:
+                    item = await asyncio.wait_for(queue.get(), timeout=120.0)
+                    yield f"data: {json.dumps(item)}\n\n"
+                    if item.get("pct", 0) >= 100:
+                        break
+                except asyncio.TimeoutError:
+                    if install_task.done():
+                        yield f"data: {json.dumps({'message': 'Done.', 'pct': 100})}\n\n"
+                        break
+        except Exception as e:
+            yield f"data: {json.dumps({'error': str(e)})}\n\n"
+        finally:
+            pkg_install_progress.pop("active", None)
+            await install_task
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @app.post("/tts/download-model")

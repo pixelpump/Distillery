@@ -266,6 +266,26 @@ def extract_with_dom_distiller(html_content: str) -> Optional[Tuple[str, str]]:
         return None
 
 
+def fetch_article_metadata(url: str) -> Article:
+    """Fetch article metadata only (title, author, date) without full extraction pipeline.
+    Uses a quick HTTP fetch + trafilatura metadata parsing. No fallbacks."""
+    try:
+        with httpx.Client(timeout=10, follow_redirects=True, headers=HEADERS) as client:
+            resp = client.get(url)
+            resp.raise_for_status()
+            html = resp.text
+    except Exception as e:
+        raise ValueError(f"Failed to fetch metadata from {url}: {e}")
+
+    metadata = trafilatura.extract_metadata(html)
+    title = metadata.title if metadata and metadata.title else "Untitled Article"
+    author = metadata.author if metadata else None
+    date = metadata.date if metadata else None
+    word_count = 0
+
+    return Article(title=title, author=author, date=date, text="", word_count=word_count)
+
+
 def fetch_article(url: str) -> Article:
     safe_print(f"[Distillery] Fetching article from: {url}")
     

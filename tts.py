@@ -2,10 +2,9 @@ import hashlib
 import io
 import os
 import re
+import subprocess
 import sys
 import errno
-import numpy as np
-import soundfile as sf
 
 
 def safe_print(message: str, file=sys.stderr):
@@ -25,6 +24,83 @@ else:
 
 KOKORO_REPO_ID = "hexgrad/Kokoro-82M"
 KOKORO_SIZE_MB = 313
+
+# Packages that must be pip-installed before TTS can run.
+# Only used when running as a PyInstaller bundle — in dev the venv has them already.
+TTS_PACKAGES = [
+    "kokoro>=0.9.2",
+    "misaki[en]",
+    "spacy>=3.7",
+    "en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
+    "torch",
+    "transformers",
+    "soundfile==0.12.1",
+    "numpy==1.26.4",
+]
+PACKAGES_DIR = os.path.join(os.path.expanduser("~"), ".distillery", "packages")
+PACKAGES_MARKER = os.path.join(PACKAGES_DIR, ".tts_packages_installed")
+PACKAGES_SIZE_MB = 650  # approximate download + install size
+
+
+def _is_bundled() -> bool:
+    """True when running inside a PyInstaller .app bundle."""
+    return getattr(sys, '_MEIPASS', None) is not None
+
+
+def _ensure_packages_on_path():
+    """Add the user packages dir to sys.path so kokoro/torch/etc can be imported."""
+    if PACKAGES_DIR not in sys.path:
+        sys.path.insert(0, PACKAGES_DIR)
+
+
+def are_packages_installed() -> bool:
+    """Return True if the TTS packages have been installed into PACKAGES_DIR.
+    In dev (non-bundle) mode, always returns True."""
+    if not _is_bundled():
+        return True
+    return os.path.isfile(PACKAGES_MARKER)
+
+
+def install_packages(progress_cb=None):
+    """pip-install TTS packages into PACKAGES_DIR.
+
+    progress_cb: callable(message: str, pct: int) — called with status updates.
+    """
+    os.makedirs(PACKAGES_DIR, exist_ok=True)
+
+    # Find a Python interpreter: prefer the system one, fall back to whatever
+    # launched this process (which inside a bundle is the embedded Python).
+    python = sys.executable
+
+    total = len(TTS_PACKAGES)
+    for i, pkg in enumerate(TTS_PACKAGES):
+        if progress_cb:
+            pct = int((i / total) * 90)
+            progress_cb(f"Installing {pkg.split('@')[0].strip().split('>')[0].split('=')[0]}…", pct)
+        safe_print(f"[TTS] Installing {pkg}")
+        result = subprocess.run(
+            [
+                python, "-m", "pip", "install",
+                "--target", PACKAGES_DIR,
+                "--no-cache-dir",
+                "--quiet",
+                pkg,
+            ],
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"Failed to install {pkg}:\n{result.stderr[-500:] if result.stderr else 'unknown error'}"
+            )
+
+    # Write marker file so we know packages are ready
+    with open(PACKAGES_MARKER, "w") as f:
+        f.write("ok")
+
+    if progress_cb:
+        progress_cb("TTS engine installed.", 100)
+    safe_print("[TTS] All packages installed successfully.")
 
 
 def is_model_installed() -> bool:
@@ -100,6 +176,9 @@ def generate_audio(text: str, url_hash: str, progress_cb=None) -> str:
             progress_cb(1, 1)
         return cache_file
 
+    _ensure_packages_on_path()
+    import numpy as np
+    import soundfile as sf
     from kokoro import KPipeline
 
     pipeline = KPipeline(lang_code="a")

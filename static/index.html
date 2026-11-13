@@ -7,6 +7,37 @@
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,400,0,0&display=swap" rel="stylesheet" />
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@200&display=swap" rel="stylesheet" />
   <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@400;700;900&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet" />
+  <style>
+    @font-face {
+      font-family: 'OpenDyslexic';
+      src: url('/static/fonts/OpenDyslexic-Regular.otf') format('opentype');
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'OpenDyslexic';
+      src: url('/static/fonts/OpenDyslexic-Bold.otf') format('opentype');
+      font-weight: 700;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'OpenDyslexic';
+      src: url('/static/fonts/OpenDyslexic-Italic.otf') format('opentype');
+      font-weight: 400;
+      font-style: italic;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'OpenDyslexic';
+      src: url('/static/fonts/OpenDyslexic-BoldItalic.otf') format('opentype');
+      font-weight: 700;
+      font-style: italic;
+      font-display: swap;
+    }
+  </style>
   <style>
     :root {
       --bg: #f9f6f1;
@@ -20,6 +51,7 @@
       --shadow: 0 2px 12px rgba(0,0,0,0.06);
       --radius: 8px;
       --font-size: 18px;
+      --article-font: 'EB Garamond', Georgia, serif;
     }
 
     [data-theme="dark"] {
@@ -190,6 +222,25 @@
       text-align: center;
     }
 
+    #font-select {
+      appearance: none;
+      -webkit-appearance: none;
+      background: var(--surface);
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 24px 4px 8px;
+      font-family: 'Montserrat', sans-serif;
+      font-size: 12px;
+      font-weight: 400;
+      cursor: pointer;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%239b9b9b' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 6px center;
+    }
+    #font-select:hover { border-color: var(--accent); }
+    #font-select:focus { outline: none; border-color: var(--accent); }
+
     /* ── Main Layout ── */
     #main {
       max-width: 740px;
@@ -330,7 +381,7 @@
     }
 
     .article-title {
-      font-family: 'EB Garamond', Georgia, serif;
+      font-family: var(--article-font);
       font-size: 30px;
       font-weight: 900;
       line-height: 1.3;
@@ -384,7 +435,7 @@
     }
 
     #summary-content {
-      font-family: 'EB Garamond', Georgia, serif;
+      font-family: var(--article-font);
       font-size: 16px;
       line-height: 1.75;
       color: var(--text);
@@ -560,7 +611,7 @@
 
     /* ── Article Body ── */
     #article-body {
-      font-family: 'EB Garamond', Georgia, serif;
+      font-family: var(--article-font);
       font-size: var(--font-size);
       line-height: 1.8;
       color: var(--text);
@@ -1033,7 +1084,7 @@
       pointer-events: none;
       white-space: nowrap;
       font-size: clamp(40px, 8vw, 72px);
-      font-family: 'EB Garamond', Georgia, serif;
+      font-family: var(--article-font);
       font-weight: 400;
       line-height: 1;
     }
@@ -1042,7 +1093,7 @@
       position: absolute;
       white-space: nowrap;
       font-size: clamp(40px, 8vw, 72px);
-      font-family: 'EB Garamond', Georgia, serif;
+      font-family: var(--article-font);
       font-weight: 400;
       line-height: 1;
       left: 50%;
@@ -1437,6 +1488,11 @@
       <span id="font-size-label">18</span>
       <button class="btn btn-ghost btn-icon" id="font-inc" title="Larger text"><span class="material-symbols-rounded">text_increase</span></button>
     </div>
+    <select id="font-select" title="Article font">
+      <option value="eb-garamond">EB Garamond</option>
+      <option value="roboto">Roboto</option>
+      <option value="opendyslexic">OpenDyslexic</option>
+    </select>
     <button class="btn btn-ghost btn-icon" id="theme-toggle" title="Toggle dark mode"><span class="material-symbols-rounded">dark_mode</span></button>
     <button class="btn btn-ghost btn-icon" id="settings-btn" title="Settings"><span class="material-symbols-rounded">settings</span></button>
   </div>
@@ -1576,17 +1632,18 @@
       <div class="onboarding-section" style="justify-content: center;">
         <span class="material-symbols-rounded">headphones</span>
         <div>
-          <p class="tts-download-intro">
-            Distillery uses <strong>Kokoro</strong> for on-device text-to-speech. This requires a one-time model download. Once installed, audio is generated entirely on your machine — no cloud services needed.
+          <p class="tts-download-intro" id="tts-download-intro-text">
+            Distillery uses <strong>Kokoro</strong> for on-device text-to-speech. This requires a one-time setup. Once installed, audio is generated entirely on your machine — no cloud services needed.
           </p>
         </div>
       </div>
       <p class="tts-download-size">Download size: ~<span id="tts-download-size-val">313</span> MB</p>
+      <p id="tts-download-step-label" style="font-size:0.8rem;opacity:0.6;margin:0 0 0.5rem;"></p>
       <div id="tts-download-progress-wrap">
         <div id="tts-download-progress-bar-bg">
           <div id="tts-download-progress-bar-fill"></div>
         </div>
-        <p id="tts-download-progress-label">Starting download…</p>
+        <p id="tts-download-progress-label">Starting…</p>
       </div>
     </div>
     <div id="tts-download-footer">
@@ -2059,6 +2116,29 @@
     if (fontSize < MAX_FONT) { fontSize += 2; applyFontSize(); }
   });
 
+  // ── Font Family ────────────────────────────────────────────────────────────
+  const fontSelect = document.getElementById("font-select");
+
+  function applyFontFamily(fontId) {
+    const fonts = {
+      "eb-garamond": "'EB Garamond', Georgia, serif",
+      "roboto": "'Roboto', system-ui, sans-serif",
+      "opendyslexic": "'OpenDyslexic', 'EB Garamond', Georgia, serif",
+    };
+    root.style.setProperty("--article-font", fonts[fontId] || fonts["eb-garamond"]);
+    fontSelect.value = fontId;
+    localStorage.setItem("distillery-font", fontId);
+  }
+
+  fontSelect.addEventListener("change", () => {
+    applyFontFamily(fontSelect.value);
+  });
+
+  (function initFont() {
+    const saved = localStorage.getItem("distillery-font") || "eb-garamond";
+    applyFontFamily(saved);
+  })();
+
   // ── URL hash helper ────────────────────────────────────────────────────────
   async function computeUrlHash(url) {
     const enc = new TextEncoder().encode(url);
@@ -2070,6 +2150,8 @@
   }
 
   // ── Fetch / Read ───────────────────────────────────────────────────────────
+  let loadArticleAbortController = null;
+
   function getUrl() {
     const top = document.getElementById("url-input").value.trim();
     const home = document.getElementById("home-url-input").value.trim();
@@ -2078,6 +2160,12 @@
 
   async function loadArticle(url) {
     if (!url) { dbgWarn("loadArticle called with empty URL"); return; }
+
+    if (loadArticleAbortController) {
+      loadArticleAbortController.abort();
+    }
+    loadArticleAbortController = new AbortController();
+    const signal = loadArticleAbortController.signal;
 
     dbg("loadArticle start", url);
     showLoading();
@@ -2090,6 +2178,7 @@
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url }),
+        signal,
       });
       dbg("POST /fetch response", { status: res.status, ok: res.ok, contentType: res.headers.get("content-type") });
 
@@ -2121,6 +2210,7 @@
 
       renderArticle(data);
     } catch (err) {
+      if (err.name === 'AbortError') { dbg("loadArticle aborted"); return; }
       dbgError("loadArticle error", err);
       showHome();
       showHomeError(err.message, url);
@@ -2529,16 +2619,39 @@
   const ttsDownloadProgressWrap = document.getElementById("tts-download-progress-wrap");
   const ttsDownloadProgressFill = document.getElementById("tts-download-progress-bar-fill");
   const ttsDownloadProgressLabel = document.getElementById("tts-download-progress-label");
+  const ttsDownloadStepLabel = document.getElementById("tts-download-step-label");
   const ttsDownloadFooter = document.getElementById("tts-download-footer");
   let ttsModelReady = localStorage.getItem("distillery-tts-model-ready") === "true";
+  // Tracks which step the modal is on: "packages" | "model"
+  let _ttsSetupStep = "model";
 
-  function openTtsDownloadModal() {
-    // Reset to initial state
+  function openTtsDownloadModal(step, status) {
+    _ttsSetupStep = step;
     ttsDownloadProgressWrap.style.display = "none";
     ttsDownloadProgressFill.style.width = "0%";
+    ttsDownloadProgressLabel.style.color = "";
     ttsDownloadStart.style.display = "";
     ttsDownloadCancel.style.display = "";
     ttsDownloadStart.disabled = false;
+
+    if (step === "packages") {
+      document.getElementById("tts-download-title").textContent = "Text-to-Speech Setup";
+      document.getElementById("tts-download-intro-text").innerHTML =
+        "To use on-device TTS, Distillery needs to install the <strong>Kokoro AI engine</strong> (torch, spaCy, etc.) into your home directory. This is a one-time setup — nothing is bundled in the app to keep it lightweight.";
+      document.getElementById("tts-download-size-val").textContent = status.packages_size_mb;
+      ttsDownloadStepLabel.textContent = "Step 1 of 2 — Install TTS engine";
+      ttsDownloadStart.innerHTML = '<span class="material-symbols-rounded">download</span> Install Engine';
+    } else {
+      document.getElementById("tts-download-title").textContent = "Download Voice Model";
+      document.getElementById("tts-download-intro-text").innerHTML =
+        "Distillery uses <strong>Kokoro</strong> for on-device text-to-speech. The voice model is downloaded once and cached locally — audio is generated entirely on your machine.";
+      document.getElementById("tts-download-size-val").textContent = status.size_mb;
+      ttsDownloadStepLabel.textContent = status.packages_installed
+        ? ""
+        : "Step 2 of 2 — Download voice model";
+      ttsDownloadStart.innerHTML = '<span class="material-symbols-rounded">download</span> Download Now';
+    }
+
     ttsDownloadOverlay.classList.add("open");
     document.body.style.overflow = "hidden";
   }
@@ -2553,58 +2666,78 @@
     if (e.target === ttsDownloadOverlay) closeTtsDownloadModal();
   });
 
-  async function startTtsModelDownload() {
+  async function _streamSse(url, onData) {
+    const res = await fetch(url, { method: "POST" });
+    if (!res.ok) throw new Error(`Request failed (${res.status})`);
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let finished = false;
+    while (!finished) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      for (const line of decoder.decode(value, { stream: true }).split("\n")) {
+        if (!line.startsWith("data: ")) continue;
+        try {
+          const data = JSON.parse(line.slice(6));
+          if (data.error) throw new Error(data.error);
+          finished = await onData(data);
+        } catch (e) {
+          if (e.message && !e.message.includes("JSON")) throw e;
+        }
+      }
+    }
+  }
+
+  async function startTtsSetup() {
     ttsDownloadStart.disabled = true;
-    ttsDownloadStart.innerHTML = '<span class="material-symbols-rounded tts-gen-icon">autorenew</span> Downloading…';
     ttsDownloadCancel.style.display = "none";
     ttsDownloadProgressWrap.style.display = "flex";
-    ttsDownloadProgressLabel.textContent = "Starting download…";
     ttsDownloadProgressFill.style.width = "0%";
 
     try {
-      const res = await fetch("/tts/download-model", { method: "POST" });
-      if (!res.ok) throw new Error("Download request failed.");
+      if (_ttsSetupStep === "packages") {
+        ttsDownloadStart.innerHTML = '<span class="material-symbols-rounded tts-gen-icon">autorenew</span> Installing…';
+        ttsDownloadProgressLabel.textContent = "Starting installation…";
 
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let done = false;
+        await _streamSse("/tts/install-packages", (data) => {
+          ttsDownloadProgressFill.style.width = data.pct + "%";
+          ttsDownloadProgressLabel.textContent = data.message || `${data.pct}%`;
+          return data.pct >= 100;
+        });
 
-      while (!done) {
-        const { value, done: streamDone } = await reader.read();
-        if (streamDone) break;
-        const text = decoder.decode(value, { stream: true });
-        const lines = text.split("\n");
-
-        for (const line of lines) {
-          if (!line.startsWith("data: ")) continue;
-          try {
-            const data = JSON.parse(line.slice(6));
-            if (data.error) throw new Error(data.error);
-            ttsDownloadProgressFill.style.width = data.pct + "%";
-            ttsDownloadProgressLabel.textContent =
-              `${data.downloaded_mb} MB / ${data.total_mb} MB (${data.pct}%)`;
-            if (data.pct >= 100) done = true;
-          } catch (e) {
-            if (e.message && !e.message.includes("JSON")) throw e;
-          }
-        }
+        ttsDownloadProgressLabel.textContent = "Engine installed. Downloading voice model…";
+        ttsDownloadProgressFill.style.width = "0%";
+        ttsDownloadStepLabel.textContent = "Step 2 of 2 — Download voice model";
+        document.getElementById("tts-download-title").textContent = "Download Voice Model";
+        _ttsSetupStep = "model";
+        // fall through to model download
       }
 
-      // Success
+      // model download
+      ttsDownloadStart.innerHTML = '<span class="material-symbols-rounded tts-gen-icon">autorenew</span> Downloading…';
+      ttsDownloadProgressLabel.textContent = "Starting download…";
+      ttsDownloadProgressFill.style.width = "0%";
+
+      await _streamSse("/tts/download-model", (data) => {
+        ttsDownloadProgressFill.style.width = data.pct + "%";
+        ttsDownloadProgressLabel.textContent =
+          `${data.downloaded_mb} MB / ${data.total_mb} MB (${data.pct}%)`;
+        return data.pct >= 100;
+      });
+
       ttsModelReady = true;
       localStorage.setItem("distillery-tts-model-ready", "true");
-      ttsDownloadProgressLabel.textContent = "Download complete!";
+      ttsDownloadProgressLabel.textContent = "Setup complete!";
       ttsDownloadStart.innerHTML = '<span class="material-symbols-rounded">check</span> Done';
 
-      // Auto-close after a beat and proceed with TTS
       setTimeout(() => {
         closeTtsDownloadModal();
         generateTtsAudio();
       }, 800);
 
     } catch (err) {
-      dbgError("TTS model download error", err);
-      ttsDownloadProgressLabel.textContent = "Download failed: " + err.message;
+      dbgError("TTS setup error", err);
+      ttsDownloadProgressLabel.textContent = "Failed: " + err.message;
       ttsDownloadProgressLabel.style.color = "#b91c1c";
       ttsDownloadStart.innerHTML = '<span class="material-symbols-rounded">download</span> Retry';
       ttsDownloadStart.disabled = false;
@@ -2612,7 +2745,7 @@
     }
   }
 
-  ttsDownloadStart.addEventListener("click", startTtsModelDownload);
+  ttsDownloadStart.addEventListener("click", startTtsSetup);
 
   // ── TTS generation (extracted from old click handler) ───────────────────
   async function generateTtsAudio() {
@@ -2699,17 +2832,19 @@
       }
     }
 
-    // Check if TTS model is installed (use cache to avoid hitting endpoint every time)
+    // Check if TTS packages + model are ready (use cache to avoid hitting endpoint every time)
     if (!ttsModelReady) {
       try {
         const statusRes = await fetch("/tts/model-status");
         const status = await statusRes.json();
-        if (status.installed) {
+        if (status.packages_installed && status.installed) {
           ttsModelReady = true;
           localStorage.setItem("distillery-tts-model-ready", "true");
+        } else if (!status.packages_installed) {
+          openTtsDownloadModal("packages", status);
+          return;
         } else {
-          document.getElementById("tts-download-size-val").textContent = status.size_mb;
-          openTtsDownloadModal();
+          openTtsDownloadModal("model", status);
           return;
         }
       } catch (err) {
@@ -3049,12 +3184,13 @@
 
   async function checkExtensionStatus() {
     try {
-      const res = await fetch("http://localhost:8000/fetch", {
-        method: "OPTIONS",
-        mode: "no-cors"
-      });
-      extensionHint.textContent = "✓ Distillery server is running. Extension ready to install.";
-      extensionHint.className = "settings-hint success";
+      const res = await fetch("/health");
+      if (res.ok) {
+        extensionHint.textContent = "✓ Distillery server is running. Extension ready to install.";
+        extensionHint.className = "settings-hint success";
+      } else {
+        throw new Error("Server returned " + res.status);
+      }
     } catch {
       extensionHint.textContent = "⚠ Distillery server not detected. Start it first.";
       extensionHint.className = "settings-hint error";
@@ -3081,23 +3217,31 @@
   checkExtensionBtn.addEventListener("click", checkExtensionStatus);
 
   // Handle URL from browser extension
-  (function handleExtensionUrl() {
+  function handleExtensionUrl() {
     const hash = window.location.hash;
-    if (hash.startsWith('#url=')) {
-      // Parse hash params: #url=<url>&queue=1
-      const params = new URLSearchParams(hash.slice(1));
-      const url = params.get('url');
-      const showQueue = params.get('queue') === '1';
-      window.location.hash = '';
-      if (url) {
-        dbg('Extension URL received:', { url, showQueue });
-        if (showQueue) {
-          toggleSidebar(true);
-        }
-        loadArticle(url);
-      }
+    if (!hash.startsWith('#url=')) return;
+
+    // Parse hash params: #url=<encoded-url>&queue=1
+    // Split on &queue= suffix first to avoid URLSearchParams mishandling
+    // encoded ampersands inside the article URL itself
+    const inner = hash.slice('#url='.length);
+    const queueSuffix = '&queue=1';
+    const showQueue = inner.endsWith(queueSuffix);
+    const encodedUrl = showQueue ? inner.slice(0, -queueSuffix.length) : inner;
+    const url = decodeURIComponent(encodedUrl);
+
+    // Clear hash silently — replaceState doesn't fire hashchange, so a
+    // subsequent chrome.tabs.update with a new hash always triggers a fresh event.
+    history.replaceState(null, '', window.location.pathname);
+
+    if (url) {
+      dbg('Extension URL received:', url);
+      if (showQueue) toggleSidebar(true);
+      loadArticle(url);
     }
-  })();
+  }
+  handleExtensionUrl();
+  window.addEventListener('hashchange', handleExtensionUrl);
 
   // ── Onboarding Modal ───────────────────────────────────────────────────────
   const onboardingOverlay = document.getElementById("onboarding-overlay");
