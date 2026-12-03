@@ -30,6 +30,7 @@ def build():
         "--specpath", SPEC_DIR,
         "--add-data", f"{os.path.join(PROJECT_DIR, 'static')}{os.pathsep}static",
         "--add-data", f"{os.path.join(PROJECT_DIR, 'extension')}{os.pathsep}extension",
+        "--add-data", f"{os.path.join(PROJECT_DIR, 'tts_worker.py')}{os.pathsep}.",
         # audio_cache is NOT bundled — it lives at ~/.distillery/audio_cache at runtime
         "--hidden-import", "main",
         "--hidden-import", "reader",
@@ -45,6 +46,10 @@ def build():
         "--hidden-import", "uvicorn.lifespan.on",
         "--hidden-import", "trafilatura",
         "--collect-data", "trafilatura",
+        # TTS packages are installed at runtime, so PyInstaller's static
+        # analysis can't see their stdlib imports. ctypes/ctypes.util are used
+        # by truststore (huggingface_hub), soundfile, and torch.
+        "--collect-submodules", "ctypes",
         "--hidden-import", "rumps",
         # TTS packages (torch, kokoro, spacy, misaki, soundfile, numpy, etc.) are NOT
         # bundled — they are lazy-installed at runtime into ~/.distillery/packages/

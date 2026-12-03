@@ -1,9 +1,8 @@
 import hashlib
 import importlib
 import importlib.util
-import io
+import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -92,33 +91,61 @@ def _find_pip_python() -> str:
     """Return an interpreter that can run pip.
 
     In a PyInstaller bundle sys.executable is the app binary rather than a
-    Python interpreter, so fall back to a system Python matching the version
-    the app was built with.
+    Python interpreter, so look for a system Python whose version matches the
+    one the app was built with. A .app launched from Finder may not inherit
+    the shell PATH, so check the usual install locations explicitly too.
     """
-    wanted = f"python{sys.version_info.major}.{sys.version_info.minor}"
-    candidates = [sys.executable]
-    if _is_bundled():
+    major, minor = sys.version_info.major, sys.version_info.minor
+    wanted = f"python{major}.{minor}"
+    expected = f"{major}.{minor}"
+    candidates: list[str] = []
+
+    if not _is_bundled():
+        # Source checkout: the virtualenv interpreter is the right one.
+        candidates.append(sys.executable)
+    else:
+        search_dirs = [
+            "/opt/homebrew/bin",
+            "/usr/local/bin",
+            os.path.expanduser("~/.local/bin"),
+            f"/opt/homebrew/opt/python@{major}.{minor}/bin",
+        ]
+        for directory in search_dirs:
+            candidate = os.path.join(directory, wanted)
+            if os.path.isfile(candidate):
+                candidates.append(candidate)
         for name in (wanted, "python3"):
             path = shutil.which(name)
             if path:
                 candidates.append(path)
 
+    seen: set[str] = set()
     for candidate in candidates:
+        if candidate in seen:
+            continue
+        seen.add(candidate)
         try:
             probe = subprocess.run(
-                [candidate, "-m", "pip", "--version"],
+                [candidate, "-c", "import sys, pip; print(f'{sys.version_info.major}.{sys.version_info.minor}')"],
                 capture_output=True,
                 text=True,
                 timeout=15,
             )
         except (OSError, subprocess.TimeoutExpired):
             continue
-        if probe.returncode == 0:
-            return candidate
+        if probe.returncode != 0:
+            continue
+        if probe.stdout.strip() != expected:
+            safe_print(
+                f"[TTS] Skipping {candidate}: Python {probe.stdout.strip()} "
+                f"does not match the app's Python {expected}."
+            )
+            continue
+        return candidate
 
     raise RuntimeError(
-        "Could not find a Python interpreter with pip. "
-        "Install Python 3 and pip, then retry."
+        f"Could not find Python {expected} with pip. "
+        f"Install it (e.g. `brew install python@{major}.{minor}`), then retry."
     )
 
 
@@ -228,13 +255,56 @@ def hash_url(url: str) -> str:
     return hashlib.sha256(url.encode()).hexdigest()[:16]
 
 
-SPLIT_PATTERN = r"\n+"
+def _generate_audio_in_subprocess(text: str, output_path: str, progress_cb=None) -> None:
+    """Generate audio with the system Python so the frozen app's stdlib and
+    PyInstaller's module graph are not involved."""
+    python = _find_pip_python()
+    worker_src = os.path.join(sys._MEIPASS, "tts_worker.py")
+    if not os.path.isfile(worker_src):
+        raise RuntimeError("TTS worker script is missing from the app bundle.")
 
+    # Run the worker from a clean directory: if Python saw the bundle's
+    # Frameworks dir as sys.path[0] it would import the app's partial copies
+    # of packages (e.g. pytz) instead of the TTS packages.
+    worker_dir = os.path.join(os.path.expanduser("~"), ".distillery", "worker")
+    os.makedirs(worker_dir, exist_ok=True)
+    worker = os.path.join(worker_dir, "tts_worker.py")
+    shutil.copyfile(worker_src, worker)
 
-def count_segments(text: str) -> int:
-    """Count how many non-empty segments the pipeline will produce."""
-    parts = re.split(SPLIT_PATTERN, text)
-    return max(1, sum(1 for p in parts if p.strip()))
+    env = os.environ.copy()
+    existing = env.get("PYTHONPATH")
+    env["PYTHONPATH"] = PACKAGES_DIR + (os.pathsep + existing if existing else "")
+
+    proc = subprocess.Popen(
+        [python, worker, output_path],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env,
+    )
+    assert proc.stdin and proc.stderr
+    proc.stdin.write(text)
+    proc.stdin.close()
+
+    error_lines = []
+    for raw in proc.stderr:
+        line = raw.strip()
+        if not line:
+            continue
+        try:
+            event = json.loads(line)
+        except ValueError:
+            error_lines.append(line)
+            safe_print(f"[TTS worker] {line}")
+            continue
+        if progress_cb and "done" in event:
+            progress_cb(event["done"], event.get("total", event["done"]))
+
+    returncode = proc.wait()
+    if returncode != 0 or not os.path.isfile(output_path):
+        detail = error_lines[-1] if error_lines else f"TTS worker exited with code {returncode}"
+        raise RuntimeError(detail)
 
 
 def generate_audio(text: str, url_hash: str, progress_cb=None) -> str:
@@ -245,33 +315,11 @@ def generate_audio(text: str, url_hash: str, progress_cb=None) -> str:
             progress_cb(1, 1)
         return cache_file
 
-    _ensure_packages_on_path()
-    import numpy as np
-    import soundfile as sf
-    from kokoro import KPipeline
-
-    pipeline = KPipeline(lang_code="a")
-    total = count_segments(text)
-
-    audio_chunks = []
-    done = 0
-    for _, _, audio in pipeline(text, voice="af_heart", speed=1.0, split_pattern=SPLIT_PATTERN):
-        if audio is not None and len(audio) > 0:
-            audio_chunks.append(audio)
-            done += 1
-            if progress_cb:
-                progress_cb(done, total)
-
-    if not audio_chunks:
-        raise RuntimeError("TTS pipeline produced no audio output.")
-
-    combined = np.concatenate(audio_chunks)
-
-    buf = io.BytesIO()
-    sf.write(buf, combined, samplerate=24000, format="MP3")
-    buf.seek(0)
-
-    with open(cache_file, "wb") as f:
-        f.write(buf.read())
+    if _is_bundled():
+        _generate_audio_in_subprocess(text, cache_file, progress_cb)
+    else:
+        _ensure_packages_on_path()
+        from tts_worker import generate_to_file
+        generate_to_file(text, cache_file, progress_cb)
 
     return cache_file

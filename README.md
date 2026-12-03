@@ -128,7 +128,7 @@ AI features are opt-in so the base install stays light:
 pip install -r requirements-tts.txt
 ```
 
-Or skip the command line: open an article, click **Listen**, and follow the two-step installer in the UI (engine packages, then the ~313 MB voice model). The in-app installer uses the same package list; in a source checkout it installs into your virtualenv, and in the packaged app it installs into `~/.distillery/packages`.
+Or skip the command line: open an article, click **Listen**, and follow the two-step installer in the UI (engine packages, then the ~313 MB voice model). The in-app installer uses the same package list; in a source checkout it installs into your virtualenv, and in the packaged app it installs into `~/.distillery/packages` using a system Python 3.12 (`brew install python@3.12`).
 
 #### Running as a menu bar app (macOS)
 
@@ -324,6 +324,7 @@ Only needed for on-device text-to-speech. Summaries do not use these.
 | Problem | Solution |
 |---------|----------|
 | "TTS engine not installed" | Click **Listen** and follow the install prompt, or run `pip install -r requirements-tts.txt` |
+| "Could not find Python 3.12 with pip" in the packaged app | Install it with `brew install python@3.12` — the app shells out to Python 3.12 to install the TTS engine |
 | "TTS model not installed" | After the engine is installed, open an article and click **Listen** to download the ~313 MB voice model |
 | Extension can't connect | Make sure the server is running (`uvicorn main:app --port 8000`) |
 | Summarize does nothing | Check that your OpenRouter API key is set in Settings and has credit |
