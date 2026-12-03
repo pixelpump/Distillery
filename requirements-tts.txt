@@ -1,0 +1,19 @@
+# Optional: on-device text-to-speech engine (Kokoro).
+#
+# This is a ~650 MB install (PyTorch, transformers, spaCy and the Kokoro
+# pipeline). It is NOT required to read or summarize articles. Kokoro requires
+# Python 3.10–3.12, so use a 3.12 virtualenv.
+#
+#   pip install -r requirements-tts.txt
+#
+# Keep this list in sync with TTS_PACKAGES in tts.py — the in-app installer
+# uses that list when running as a bundled app.
+
+kokoro>=0.9.2
+misaki[en]
+spacy>=3.7,<4
+en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
+torch
+transformers>=4.40,<5
+soundfile==0.12.1
+numpy==1.26.4

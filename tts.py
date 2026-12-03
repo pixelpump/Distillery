@@ -1,7 +1,10 @@
 import hashlib
+import importlib
+import importlib.util
 import io
 import os
 import re
+import shutil
 import subprocess
 import sys
 import errno
@@ -25,21 +28,33 @@ else:
 KOKORO_REPO_ID = "hexgrad/Kokoro-82M"
 KOKORO_SIZE_MB = 313
 
-# Packages that must be pip-installed before TTS can run.
-# Only used when running as a PyInstaller bundle — in dev the venv has them already.
+# Canonical list of optional TTS packages installed by the in-app installer.
+# Keep in sync with requirements-tts.txt for manual installs.
 TTS_PACKAGES = [
     "kokoro>=0.9.2",
     "misaki[en]",
-    "spacy>=3.7",
+    "spacy>=3.7,<4",
     "en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
     "torch",
-    "transformers",
+    "transformers>=4.40,<5",
     "soundfile==0.12.1",
     "numpy==1.26.4",
 ]
 PACKAGES_DIR = os.path.join(os.path.expanduser("~"), ".distillery", "packages")
 PACKAGES_MARKER = os.path.join(PACKAGES_DIR, ".tts_packages_installed")
 PACKAGES_SIZE_MB = 650  # approximate download + install size
+
+# Top-level modules that must be importable for TTS to work. Checked with
+# find_spec() so the status endpoint never pays the cost of importing torch.
+TTS_IMPORT_MODULES = (
+    "kokoro",
+    "torch",
+    "transformers",
+    "soundfile",
+    "numpy",
+    "spacy",
+    "en_core_web_sm",
+)
 
 
 def _is_bundled() -> bool:
@@ -53,24 +68,73 @@ def _ensure_packages_on_path():
         sys.path.insert(0, PACKAGES_DIR)
 
 
+def _module_available(name: str) -> bool:
+    try:
+        return importlib.util.find_spec(name) is not None
+    except (ImportError, ValueError):
+        return False
+
+
 def are_packages_installed() -> bool:
-    """Return True if the TTS packages have been installed into PACKAGES_DIR.
-    In dev (non-bundle) mode, always returns True."""
-    if not _is_bundled():
-        return True
-    return os.path.isfile(PACKAGES_MARKER)
+    """Return True if the optional TTS engine packages are importable.
+
+    In a bundled app the packages are pip-installed into PACKAGES_DIR and a
+    marker file records that. In a dev checkout they live in the virtualenv,
+    so check for the modules directly.
+    """
+    _ensure_packages_on_path()
+    if _is_bundled() and not os.path.isfile(PACKAGES_MARKER):
+        return False
+    return all(_module_available(name) for name in TTS_IMPORT_MODULES)
+
+
+def _find_pip_python() -> str:
+    """Return an interpreter that can run pip.
+
+    In a PyInstaller bundle sys.executable is the app binary rather than a
+    Python interpreter, so fall back to a system Python matching the version
+    the app was built with.
+    """
+    wanted = f"python{sys.version_info.major}.{sys.version_info.minor}"
+    candidates = [sys.executable]
+    if _is_bundled():
+        for name in (wanted, "python3"):
+            path = shutil.which(name)
+            if path:
+                candidates.append(path)
+
+    for candidate in candidates:
+        try:
+            probe = subprocess.run(
+                [candidate, "-m", "pip", "--version"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if probe.returncode == 0:
+            return candidate
+
+    raise RuntimeError(
+        "Could not find a Python interpreter with pip. "
+        "Install Python 3 and pip, then retry."
+    )
 
 
 def install_packages(progress_cb=None):
-    """pip-install TTS packages into PACKAGES_DIR.
+    """pip-install the optional TTS packages.
+
+    In a bundled app they go into PACKAGES_DIR (the bundle is read-only); in a
+    dev checkout they are installed into the active virtualenv.
 
     progress_cb: callable(message: str, pct: int) — called with status updates.
     """
-    os.makedirs(PACKAGES_DIR, exist_ok=True)
+    if _is_bundled():
+        os.makedirs(PACKAGES_DIR, exist_ok=True)
 
-    # Find a Python interpreter: prefer the system one, fall back to whatever
-    # launched this process (which inside a bundle is the embedded Python).
-    python = sys.executable
+    python = _find_pip_python()
+    target_args = ["--target", PACKAGES_DIR] if _is_bundled() else []
 
     total = len(TTS_PACKAGES)
     for i, pkg in enumerate(TTS_PACKAGES):
@@ -81,7 +145,7 @@ def install_packages(progress_cb=None):
         result = subprocess.run(
             [
                 python, "-m", "pip", "install",
-                "--target", PACKAGES_DIR,
+                *target_args,
                 "--no-cache-dir",
                 "--quiet",
                 pkg,
@@ -94,9 +158,12 @@ def install_packages(progress_cb=None):
                 f"Failed to install {pkg}:\n{result.stderr[-500:] if result.stderr else 'unknown error'}"
             )
 
-    # Write marker file so we know packages are ready
-    with open(PACKAGES_MARKER, "w") as f:
-        f.write("ok")
+    # In a bundle, the marker tells the next launch that PACKAGES_DIR is ready.
+    if _is_bundled():
+        with open(PACKAGES_MARKER, "w") as f:
+            f.write("ok")
+
+    importlib.invalidate_caches()
 
     if progress_cb:
         progress_cb("TTS engine installed.", 100)
@@ -105,6 +172,7 @@ def install_packages(progress_cb=None):
 
 def is_model_installed() -> bool:
     """Check if Kokoro model weights exist in the HuggingFace cache without importing kokoro."""
+    _ensure_packages_on_path()
     try:
         from huggingface_hub import scan_cache_dir
         info = scan_cache_dir()
@@ -121,6 +189,7 @@ def download_model(progress_cb=None):
     
     progress_cb: callable(downloaded_mb: float, total_mb: float) called periodically.
     """
+    _ensure_packages_on_path()
     from huggingface_hub import snapshot_download
     from tqdm import tqdm
 

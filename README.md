@@ -89,8 +89,8 @@ Everything happens on your machine. No tracking. No accounts. No monthly fees. Y
 
 #### Prerequisites
 
-- **Python 3.10+** (check with `python3 --version`)
-- **pip** (comes with Python)
+- **Python 3.12** (3.10–3.12 work; the optional Kokoro TTS engine does not support 3.13+)
+- **pip** (comes with Python, or use `uv`)
 - **macOS** (for the menu bar app; the server itself runs on any OS)
 - **Git**
 
@@ -101,11 +101,14 @@ Everything happens on your machine. No tracking. No accounts. No monthly fees. Y
 git clone https://github.com/yourusername/distillery.git
 cd distillery
 
-# 2. Create a Python virtual environment
-python3 -m venv .venv
+# 2. Create a Python virtual environment (3.12)
+python3.12 -m venv .venv
 source .venv/bin/activate
 
-# 3. Install Python dependencies
+# Tip: with uv installed, this does both steps in one command
+# uv venv --python 3.12 --seed .venv && source .venv/bin/activate
+
+# 3. Install the core dependencies (~50 MB)
 pip install -r requirements.txt
 
 # 4. Run the development server
@@ -113,6 +116,19 @@ uvicorn main:app --reload --port 8000
 ```
 
 Open http://localhost:8000 in your browser. That's it — Distillery is running.
+
+#### Optional: AI features
+
+AI features are opt-in so the base install stays light:
+
+- **Summaries** need no Python packages. The browser calls OpenRouter directly using the API key you save in Settings.
+- **Text-to-speech** needs the Kokoro engine (~650 MB: PyTorch, transformers, spaCy). Install it when you want it:
+
+```bash
+pip install -r requirements-tts.txt
+```
+
+Or skip the command line: open an article, click **Listen**, and follow the two-step installer in the UI (engine packages, then the ~313 MB voice model). The in-app installer uses the same package list; in a source checkout it installs into your virtualenv, and in the packaged app it installs into `~/.distillery/packages`.
 
 #### Running as a menu bar app (macOS)
 
@@ -179,7 +195,7 @@ Alternatively, download the extension as a ZIP from the running server at http:/
 1. **Paste a URL** into the input bar and press Enter
 2. **Read** — the cleaned article text appears immediately
 3. **Summarize** — click the summarize button for AI-generated bullet points (requires OpenRouter API key configured in Settings)
-4. **Listen** — click the listen button to generate audio (first use requires a one-time ~313 MB model download via Settings)
+4. **Listen** — click the listen button to generate audio (first use prompts you to install the optional TTS engine and download the ~313 MB voice model)
 5. **Speed Read** — click the speed read button for RSVP-style rapid reading
 
 ### Settings (⚙️ gear icon)
@@ -199,8 +215,9 @@ Alternatively, download the extension as a ZIP from the running server at http:/
 | `/fetch` | POST | Extract full article text from a URL |
 | `/queue` | POST | Fetch article metadata only (title, author, date, word count) |
 | `/tts` | POST | Generate TTS audio (returns MP3). Requires model to be installed. |
-| `/tts/model-status` | GET | Check if Kokoro TTS model is downloaded |
-| `/tts/download-model` | POST | Download Kokoro model (SSE progress stream) |
+| `/tts/model-status` | GET | Check whether the optional TTS engine and Kokoro model are installed |
+| `/tts/install-packages` | POST | Install the optional TTS engine packages (SSE progress stream) |
+| `/tts/download-model` | POST | Download Kokoro model (SSE progress stream, requires the engine) |
 | `/tts/progress/{url_hash}` | GET | SSE stream of TTS generation progress |
 | `/models` | GET | List available OpenRouter models |
 | `/extension-download` | GET | Download Chrome extension as ZIP |
@@ -238,8 +255,9 @@ distillery/
 ├── summarize.py         # OpenRouter summarization (legacy server-side module)
 ├── menu_bar.py          # macOS menu bar app using rumps
 ├── sidecar_main.py      # Entry point for Tauri sidecar binary
-├── build_backend.py     # PyInstaller build script for sidecar
-├── requirements.txt     # Python dependencies
+├── build_backend.py     # PyInstaller build script for the menu bar app
+├── requirements.txt     # Core Python dependencies
+├── requirements-tts.txt # Optional on-device TTS engine (Kokoro, PyTorch)
 ├── static/
 │   └── index.html       # Single-page web interface (HTML/CSS/JS)
 ├── extension/
@@ -258,7 +276,7 @@ distillery/
 
 ## Dependencies
 
-### Python (requirements.txt)
+### Python — core (requirements.txt)
 
 | Package | Purpose |
 |---------|---------|
@@ -266,14 +284,21 @@ distillery/
 | `uvicorn` | ASGI server |
 | `trafilatura` | Article text extraction from HTML |
 | `httpx` | HTTP client for fetching web pages |
-| `kokoro` | On-device neural TTS engine |
-| `soundfile` | Audio file writing (MP3 output) |
-| `numpy` | Audio array manipulation |
 | `python-dotenv` | Environment variable loading |
-| `python-multipart` | Form data parsing |
 | `slowapi` | Rate limiting middleware |
 | `rumps` | macOS menu bar app framework |
-| `openai` | OpenRouter API client (OpenAI-compatible) |
+
+### Python — optional (requirements-tts.txt)
+
+Only needed for on-device text-to-speech. Summaries do not use these.
+
+| Package | Purpose |
+|---------|---------|
+| `kokoro` | On-device neural TTS engine |
+| `torch` / `transformers` | Model runtime pulled in by Kokoro |
+| `misaki[en]` / `spacy` | Text normalization and phonemization |
+| `soundfile` | Audio file writing (MP3 output) |
+| `numpy` | Audio array manipulation |
 
 ### System (for Tauri build only)
 
@@ -298,7 +323,8 @@ distillery/
 
 | Problem | Solution |
 |---------|----------|
-| "TTS model not installed" | Open Settings (⚙️) and click "Download Model" (~313 MB one-time download) |
+| "TTS engine not installed" | Click **Listen** and follow the install prompt, or run `pip install -r requirements-tts.txt` |
+| "TTS model not installed" | After the engine is installed, open an article and click **Listen** to download the ~313 MB voice model |
 | Extension can't connect | Make sure the server is running (`uvicorn main:app --port 8000`) |
 | Summarize does nothing | Check that your OpenRouter API key is set in Settings and has credit |
 | Port 8000 already in use | Kill the existing process (`lsof -ti:8000 \| xargs kill`) or change port |

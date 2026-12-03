@@ -279,9 +279,35 @@ async def tts_model_status():
 pkg_install_progress: dict[str, asyncio.Queue] = {}
 
 
+async def _stream_task_progress(task, queue: asyncio.Queue, finish_event: dict | None = None):
+    """Yield SSE lines for a run_in_executor task that reports via a queue.
+
+    Polls instead of blocking forever so a crashed install/download surfaces its
+    exception to the browser immediately rather than after a long timeout.
+    """
+    while True:
+        try:
+            item = await asyncio.wait_for(queue.get(), timeout=1.0)
+        except asyncio.TimeoutError:
+            if not task.done():
+                continue
+            exc = task.exception()
+            if exc:
+                yield f"data: {json.dumps({'error': str(exc)})}\n\n"
+            elif finish_event is not None:
+                yield f"data: {json.dumps(finish_event)}\n\n"
+            break
+        yield f"data: {json.dumps(item)}\n\n"
+        if item.get("pct", 0) >= 100:
+            break
+
+
 @app.post("/tts/install-packages")
 async def tts_install_packages():
     """Install TTS engine packages (torch, kokoro, spacy, etc.). Streams SSE progress."""
+    if pkg_install_progress.get("active") is not None:
+        raise HTTPException(status_code=409, detail="TTS engine installation is already running.")
+
     queue: asyncio.Queue = asyncio.Queue()
     pkg_install_progress["active"] = queue
 
@@ -293,21 +319,10 @@ async def tts_install_packages():
     async def event_stream():
         install_task = loop.run_in_executor(None, install_packages, progress_cb)
         try:
-            while True:
-                try:
-                    item = await asyncio.wait_for(queue.get(), timeout=120.0)
-                    yield f"data: {json.dumps(item)}\n\n"
-                    if item.get("pct", 0) >= 100:
-                        break
-                except asyncio.TimeoutError:
-                    if install_task.done():
-                        yield f"data: {json.dumps({'message': 'Done.', 'pct': 100})}\n\n"
-                        break
-        except Exception as e:
-            yield f"data: {json.dumps({'error': str(e)})}\n\n"
+            async for line in _stream_task_progress(install_task, queue):
+                yield line
         finally:
             pkg_install_progress.pop("active", None)
-            await install_task
 
     return StreamingResponse(
         event_stream(),
@@ -319,10 +334,19 @@ async def tts_install_packages():
 @app.post("/tts/download-model")
 async def tts_download_model():
     """Download Kokoro TTS model weights. Streams SSE progress events."""
-    queue: asyncio.Queue = asyncio.Queue()
-    model_download_progress["active"] = queue
+    if model_download_progress.get("active") is not None:
+        raise HTTPException(status_code=409, detail="Voice model download is already running.")
 
     loop = asyncio.get_event_loop()
+    packages_installed = await loop.run_in_executor(None, are_packages_installed)
+    if not packages_installed:
+        raise HTTPException(
+            status_code=412,
+            detail="TTS engine not installed. Install it first, then download the voice model.",
+        )
+
+    queue: asyncio.Queue = asyncio.Queue()
+    model_download_progress["active"] = queue
 
     def progress_cb(downloaded_mb: float, total_mb: float):
         pct = round((downloaded_mb / total_mb) * 100) if total_mb else 0
@@ -333,27 +357,17 @@ async def tts_download_model():
         })
 
     async def event_stream():
-        # Start the download in a thread
         download_task = loop.run_in_executor(None, download_model, progress_cb)
-
+        finish_event = {
+            "downloaded_mb": KOKORO_SIZE_MB,
+            "total_mb": KOKORO_SIZE_MB,
+            "pct": 100,
+        }
         try:
-            while True:
-                try:
-                    item = await asyncio.wait_for(queue.get(), timeout=1.0)
-                    yield f"data: {json.dumps(item)}\n\n"
-                    if item.get("pct", 0) >= 100:
-                        break
-                except asyncio.TimeoutError:
-                    # Check if download finished without a 100% event
-                    if download_task.done():
-                        yield f"data: {json.dumps({'downloaded_mb': KOKORO_SIZE_MB, 'total_mb': KOKORO_SIZE_MB, 'pct': 100})}\n\n"
-                        break
-        except Exception as e:
-            yield f"data: {json.dumps({'error': str(e)})}\n\n"
+            async for line in _stream_task_progress(download_task, queue, finish_event):
+                yield line
         finally:
             model_download_progress.pop("active", None)
-            # Ensure download completes
-            await download_task
 
     return StreamingResponse(
         event_stream(),
@@ -402,8 +416,16 @@ async def tts(req: TTSRequest, request: Request):
     if not req.text or not req.text.strip():
         raise HTTPException(status_code=400, detail="Text is required.")
 
-    # Ensure model is installed (prevents accidental auto-download)
+    # The TTS engine is an optional install — give an actionable error if absent
     loop = asyncio.get_event_loop()
+    packages_installed = await loop.run_in_executor(None, are_packages_installed)
+    if not packages_installed:
+        raise HTTPException(
+            status_code=412,
+            detail="TTS engine not installed. Click Listen to install it, or run: pip install -r requirements-tts.txt",
+        )
+
+    # Ensure model is installed (prevents accidental auto-download)
     model_installed = await loop.run_in_executor(None, is_model_installed)
     if not model_installed:
         raise HTTPException(
@@ -429,6 +451,11 @@ async def tts(req: TTSRequest, request: Request):
     try:
         audio_path = await loop.run_in_executor(
             None, generate_audio, req.text, url_hash, progress_cb
+        )
+    except ImportError as e:
+        raise HTTPException(
+            status_code=412,
+            detail=f"TTS engine is incomplete ({e}). Reinstall it from the Listen prompt.",
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"TTS generation failed: {e}")

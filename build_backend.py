@@ -33,7 +33,6 @@ def build():
         # audio_cache is NOT bundled — it lives at ~/.distillery/audio_cache at runtime
         "--hidden-import", "main",
         "--hidden-import", "reader",
-        "--hidden-import", "summarize",
         "--hidden-import", "tts",
         "--hidden-import", "uvicorn",
         "--hidden-import", "uvicorn.logging",
@@ -46,8 +45,6 @@ def build():
         "--hidden-import", "uvicorn.lifespan.on",
         "--hidden-import", "trafilatura",
         "--collect-data", "trafilatura",
-        "--collect-all", "justext",
-        "--hidden-import", "huggingface_hub",
         "--hidden-import", "rumps",
         # TTS packages (torch, kokoro, spacy, misaki, soundfile, numpy, etc.) are NOT
         # bundled — they are lazy-installed at runtime into ~/.distillery/packages/
